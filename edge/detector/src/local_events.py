@@ -103,23 +103,48 @@ class LocalEventStore:
         return event if isinstance(event, dict) and event.get("event_id") == event_id else None
 
     def recent(self, baby_id: str) -> list[dict[str, Any]]:
-        events = []
-        # The generated filenames start with the event's Unix timestamp.
+        events, _ = self.list_page(baby_id, limit=RECENT_EVENT_LIMIT)
+        return events
+
+    def list_page(
+        self,
+        baby_id: str,
+        *,
+        limit: int = RECENT_EVENT_LIMIT,
+        before: str | None = None,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        limit = max(1, min(int(limit), 50))
+        if before is not None and not EVENT_ID.fullmatch(before):
+            raise ValueError("Invalid pagination cursor")
+
+        before_ts: int | None = None
+        if before is not None:
+            before_ts = int(before.split("_", 2)[1])
+
+        events: list[dict[str, Any]] = []
+        # Filenames start with the event's Unix timestamp (evt_<ts>_<hex>.json).
         for path in sorted(self.directory.glob("evt_*.json"), reverse=True):
+            stem = path.stem
+            if not EVENT_ID.fullmatch(stem):
+                continue
+            if before is not None and before_ts is not None:
+                stem_ts = int(stem.split("_", 2)[1])
+                if stem_ts > before_ts or (stem_ts == before_ts and stem >= before):
+                    continue
             try:
                 event = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if not isinstance(event, dict) or event.get("event_id") != path.stem or event.get("baby_id") != baby_id:
+            if not isinstance(event, dict) or event.get("event_id") != stem or event.get("baby_id") != baby_id:
                 continue
             if event.get("trigger_type") == "PERIODIC_CHECK":
                 continue
             if event.get("status") == "PENDING_AI":
                 event["status"] = "EDGE_DETECTED"
             events.append(event)
-            if len(events) >= RECENT_EVENT_LIMIT:
-                break
-        return events
+            if len(events) > limit:
+                return events[:limit], True
+        return events, False
 
     def save_media(self, clip: Path, snapshot: Path, audio: Path | None = None) -> dict[str, str | bool]:
         self.media_dir.mkdir(parents=True, exist_ok=True)

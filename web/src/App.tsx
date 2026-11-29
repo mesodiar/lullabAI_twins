@@ -525,7 +525,12 @@ export function App() {
             </p>
           </details>
         </LivePlayer>
-        <EventFeed key={`history-${selectedBabyId}`} edgeBaseUrl={EDGE_BASE_URL} events={events.filter((event) => event.baby_id === selectedBabyId)} />
+        <EventFeed
+          key={`history-${selectedBabyId}`}
+          babyId={selectedBabyId}
+          edgeBaseUrl={EDGE_BASE_URL}
+          events={events.filter((event) => event.baby_id === selectedBabyId)}
+        />
         <SleepSummary
           babyId={selectedBabyId}
           bedLabel={BED_LABELS[selectedBabyId]}

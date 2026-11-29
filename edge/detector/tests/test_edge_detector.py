@@ -700,4 +700,33 @@ def test_web_push_waits_for_vertex_ai_confirmation_when_gcp_enabled(tmp_path: Pa
     assert web_push.submit.call_args[0][0]["ai_analysis"]["title_th"] == "ตรวจพบผ้าปิดหน้า"
 
 
+def test_local_event_store_list_page_paginates_continuously(tmp_path: Path) -> None:
+    from local_events import LocalEventStore
+
+    store = LocalEventStore(tmp_path)
+    for i in range(10):
+        evt_id = f"evt_{1795000000 + i * 60}_{i:06x}"
+        store.save({
+            "event_id": evt_id,
+            "baby_id": "baby_1",
+            "trigger_type": "MOTION",
+            "status": "EDGE_DETECTED",
+            "created_at": f"2026-11-29T00:{i:02d}:00+00:00",
+            "edge_metrics": {},
+        })
+
+    page1, more1 = store.list_page("baby_1", limit=4)
+    assert len(page1) == 4 and more1 is True
+    assert page1[0]["event_id"].endswith("000009")
+
+    page2, more2 = store.list_page("baby_1", limit=4, before=page1[-1]["event_id"])
+    assert len(page2) == 4 and more2 is True
+    assert page2[0]["event_id"].endswith("000005")
+
+    page3, more3 = store.list_page("baby_1", limit=4, before=page2[-1]["event_id"])
+    assert len(page3) == 2 and more3 is False
+    assert page3[-1]["event_id"].endswith("000000")
+
+
+
 

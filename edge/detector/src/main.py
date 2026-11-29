@@ -681,6 +681,30 @@ class EdgeStatusHandler(BaseHTTPRequestHandler):
             self._send_media(path.removeprefix("/media/"))
             return
 
+        if path == "/events":
+            try:
+                if baby_id not in BED_IDS:
+                    raise ValueError("Invalid baby_id")
+                limit = int(qs.get("limit", [str(RECENT_EVENT_LIMIT)])[0])
+                before = qs.get("before", [None])[0]
+                page, has_more = self.event_store.list_page(baby_id, limit=limit, before=before)
+            except ValueError:
+                self._send_json(400, {"error": "Invalid events query."}, cors=True)
+                return
+            if self.cloud_sync is not None:
+                page = [self.cloud_sync.with_review(event) for event in page]
+            page = [self.event_store.with_available_video(event) for event in page]
+            self._send_json(
+                200,
+                {
+                    "events": page,
+                    "has_more": has_more,
+                    "next_before": page[-1]["event_id"] if page and has_more else None,
+                },
+                cors=True,
+            )
+            return
+
         if path == "/sleep-summary":
             try:
                 hours = int(qs.get("hours", [str(DEFAULT_SUMMARY_WINDOW)])[0])

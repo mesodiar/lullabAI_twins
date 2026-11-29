@@ -1,27 +1,90 @@
 import { Activity, AudioLines, ChevronDown, TriangleAlert } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { LullabAIEvent } from "../lib/types";
 import { alertTitle, isImportantAlert, isPetCoverAlert } from "../localAlerts";
 
-const RECENT_EVENT_LIMIT = 3;
+const INITIAL_EVENT_LIMIT = 3;
+const PAGE_SIZE = 15;
 const TIME_FORMAT = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 const DATE_FORMAT = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 
 interface EventFeedProps {
+  babyId: string;
   events: LullabAIEvent[];
   edgeBaseUrl: string;
 }
 
-export function EventFeed({ events, edgeBaseUrl }: EventFeedProps) {
-  const [showOlder, setShowOlder] = useState(false);
+export function EventFeed({ babyId, events, edgeBaseUrl }: EventFeedProps) {
+  const [visibleCount, setVisibleCount] = useState(INITIAL_EVENT_LIMIT);
+  const [olderEvents, setOlderEvents] = useState<LullabAIEvent[]>([]);
+  const [hasMoreRemote, setHasMoreRemote] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const historyId = useId();
   const headingId = useId();
   const today = new Date().toDateString();
-  const alerts = events
-    .filter(isImportantAlert)
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  const hasOlder = alerts.length > RECENT_EVENT_LIMIT;
-  const visibleAlerts = showOlder ? alerts : alerts.slice(0, RECENT_EVENT_LIMIT);
+  const baseUrl = edgeBaseUrl.replace(/\/$/, "");
+
+  const alerts = useMemo(() => {
+    const byId = new Map<string, LullabAIEvent>();
+    for (const event of olderEvents) {
+      byId.set(event.event_id, event);
+    }
+    for (const event of events) {
+      byId.set(event.event_id, event);
+    }
+    return [...byId.values()]
+      .filter(isImportantAlert)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  }, [events, olderEvents]);
+
+  const visibleAlerts = alerts.slice(0, visibleCount);
+  const canShowMore = visibleCount < alerts.length || (alerts.length > 0 && hasMoreRemote);
+  const canCollapse = visibleCount > INITIAL_EVENT_LIMIT;
+
+  const handleSeeMore = async () => {
+    if (loadingMore) return;
+    const nextCount = visibleCount + PAGE_SIZE;
+    if (alerts.length >= nextCount || !hasMoreRemote) {
+      setVisibleCount(nextCount);
+      return;
+    }
+
+    const oldestReal = [...alerts].reverse().find((event) => !event.simulated && /^evt_\d+_[0-9a-f]{6}$/.test(event.event_id));
+    setLoadingMore(true);
+    setLoadError("");
+    try {
+      const params = new URLSearchParams({
+        baby_id: babyId,
+        limit: String(PAGE_SIZE),
+      });
+      if (oldestReal) {
+        params.set("before", oldestReal.event_id);
+      }
+      const response = await fetch(`${baseUrl}/events?${params.toString()}`);
+      if (!response.ok) throw new Error("Could not load older events.");
+      const data: { events?: LullabAIEvent[]; has_more?: boolean } = await response.json();
+      const fetched = Array.isArray(data.events) ? data.events : [];
+      if (fetched.length > 0) {
+        setOlderEvents((previous) => {
+          const byId = new Map(previous.map((event) => [event.event_id, event]));
+          for (const event of fetched) {
+            byId.set(event.event_id, event);
+          }
+          return [...byId.values()];
+        });
+      }
+      setHasMoreRemote(Boolean(data.has_more) && fetched.length > 0);
+      setVisibleCount(nextCount);
+    } catch (failure) {
+      setLoadError(failure instanceof Error ? failure.message : "Could not load older events.");
+      if (alerts.length > visibleCount) {
+        setVisibleCount(alerts.length);
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   return (
     <section className="history" aria-labelledby={headingId}>
@@ -77,7 +140,7 @@ export function EventFeed({ events, edgeBaseUrl }: EventFeedProps) {
                 </p>
                 {analysis?.recommended_action_th && <p lang="th">{analysis.recommended_action_th}</p>}
                 {localMedia?.startsWith("/media/") && (
-                  <a className="text-action" href={edgeBaseUrl.replace(/\/$/, "") + localMedia} target="_blank" rel="noreferrer">
+                  <a className="text-action" href={baseUrl + localMedia} target="_blank" rel="noreferrer">
                     {video ? "View clip" : "View snapshot"}
                   </a>
                 )}
@@ -90,11 +153,32 @@ export function EventFeed({ events, edgeBaseUrl }: EventFeedProps) {
         })}
         {!visibleAlerts.length && <p className="section-caption">No events yet</p>}
       </div>
-      {hasOlder && (
-        <button type="button" className="text-action history-toggle" aria-controls={historyId}
-          aria-expanded={showOlder} onClick={() => setShowOlder(!showOlder)}>
-          {showOlder ? "See less" : "See more"} <ChevronDown aria-hidden="true" />
-        </button>
+      {loadError && <p className="section-caption" role="alert">{loadError}</p>}
+      {(canShowMore || canCollapse) && (
+        <div className="history-actions">
+          {canShowMore && (
+            <button
+              type="button"
+              className="text-action history-toggle"
+              aria-controls={historyId}
+              disabled={loadingMore}
+              onClick={handleSeeMore}
+            >
+              {loadingMore ? "Loading…" : "See more"} <ChevronDown aria-hidden="true" />
+            </button>
+          )}
+          {canCollapse && (
+            <button
+              type="button"
+              className="text-action history-toggle"
+              aria-controls={historyId}
+              aria-expanded="true"
+              onClick={() => setVisibleCount(INITIAL_EVENT_LIMIT)}
+            >
+              See less <ChevronDown aria-hidden="true" />
+            </button>
+          )}
+        </div>
       )}
     </section>
   );

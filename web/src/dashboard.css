@@ -225,7 +225,8 @@ body:has(.player-expanded) { overflow: hidden; }
 .event[open] .chevron, .history-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .text-action { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 9px; border-radius: 7px; color: var(--app-accent); font-size: 13px; font-weight: 600; }
 .text-action:hover { background: var(--app-subtle); }
-.history-toggle { margin-top: 8px; }
+.history-actions { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.history-toggle { margin-top: 0; }
 .history-toggle svg { width: 14px; height: 14px; }
 
 .sleep-summary { grid-column: 1 / -1; }
