@@ -2,7 +2,11 @@
 
 LullabAI Twins ทำงานบนเครื่อง Edge และเครือข่ายในบ้าน กล้องส่งภาพและเสียงผ่าน RTSP เครื่อง Edge ตรวจจับเหตุการณ์ และ Dashboard แสดงภาพสดกับประวัติของแต่ละเตียง
 
+- **Slides (DevFest Vientiane — 5 Dec 2026):** [Google Slides](https://docs.google.com/presentation/d/1s18F2oNqhCeZYjSp67EILExO_6EyW0OsTmI0vtxROXg/edit?usp=sharing)
+
 ## Architecture with GCP
+
+![LullabAI Twins Current Architecture](edge/assets/architecture/architecture-current.png)
 
 ```mermaid
 flowchart LR
@@ -17,6 +21,10 @@ flowchart LR
 ```
 
 The Edge monitor detects events and sends the initial alert immediately. When GCP is enabled, it uploads one recording for each new camera event and adds Gemini’s review to **Recent events**. A failed review leaves the original Edge alert available. The bucket and Firestore have seven-day retention policies. Live streams are served by the Linux PWA.
+
+## Python Stack
+
+![LullabAI Twins Python Stack Flow](edge/assets/architecture/python_stack_flow.png)
 
 ## Architecture without GCP (Temporary)
 
@@ -37,16 +45,16 @@ Edge checks local videos at startup, after a setting change, and hourly. Enablin
 
 ## Enable GCP reviews on Linux
 
-The deployment script defaults to project `twins-monitor`, deployment account `mils.burasakorn@gmail.com`, and region `asia-southeast1` for Cloud Storage, Firestore, and Cloud Run. Gemini uses the Vertex AI global endpoint.
+The deployment script defaults to project `twins-monitor` and region `asia-southeast1` for Cloud Storage, Firestore, and Cloud Run. Gemini uses the Vertex AI global endpoint.
 
 1. Deploy or update the cloud resources from the repository root. The project must have billing enabled.
 
    ```bash
-   gcloud auth login mils.burasakorn@gmail.com --no-activate
+   gcloud auth login <your-gcp-account> --no-activate
    bash cloud/infra/setup_gcp.sh
    ```
 
-2. Supply Application Default Credentials for `lullabai-edge@twins-monitor.iam.gserviceaccount.com` on the Linux Edge host. For an interactive setup, the deployment account can create impersonated ADC without a service-account key. Sign in as `mils.burasakorn@gmail.com` in the Google window.
+2. Supply Application Default Credentials for `<sa_account>` on the Linux Edge host. For an interactive setup, the deployment account can create impersonated ADC without a service-account key. Sign in with your GCP deployment account in the Google window.
 
    ```bash
    cd edge
@@ -57,7 +65,7 @@ The deployment script defaults to project `twins-monitor`, deployment account `m
      trap 'rm -rf "$CLOUDSDK_CONFIG"' EXIT
      gcloud auth application-default login \
        --disable-quota-project \
-       --impersonate-service-account=lullabai-edge@twins-monitor.iam.gserviceaccount.com
+       --impersonate-service-account=<sa_account>
      cp "$CLOUDSDK_CONFIG/application_default_credentials.json" cloud-secrets/adc.json
    )
    ```
